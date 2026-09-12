@@ -1,0 +1,24 @@
+# Postgres con pgvector para desarrollo local.
+# En producción este servicio se sustituye por Supabase: mismo esquema, misma
+# extensión, solo cambia DATABASE_URL.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: meeple-db
+    environment:
+      POSTGRES_USER: meeple
+      POSTGRES_PASSWORD: meeple
+      POSTGRES_DB: meeple
+    ports:
+      # 5433 en el host para no chocar con un Postgres ya instalado.
+      - "5433:5432"
+    volumes:
+      - meeple-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meeple -d meeple"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  meeple-pgdata:
