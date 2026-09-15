@@ -57,7 +57,7 @@ parten por el ancho de columna del PDF en vez de por su significado.
 | API | FastAPI · Python 3.12 · psycopg 3 (async) |
 | Base de datos | PostgreSQL 17 + pgvector (HNSW) + `tsvector` |
 | Embeddings | Gemini `gemini-embedding-2`, 768 dims, normalizados |
-| Generación | Gemini `gemini-3.8-flash`, respuesta en streaming (SSE) |
+| Generación | Gemini `gemini-3.8-flash` en local, `gemini-3.5-flash-lite` en el despliegue, respuesta en streaming (SSE) |
 | Frontend | React 19 · TypeScript estricto · Vite 6 · sin librería de UI |
 
 ## Puesta en marcha
