@@ -6,7 +6,7 @@
 
 services:
   - type: web
-    name: meeple-rag
+    name: arbitrio
     runtime: docker
     plan: free
     # Frankfurt es la región europea del plan gratuito; conviene que Supabase

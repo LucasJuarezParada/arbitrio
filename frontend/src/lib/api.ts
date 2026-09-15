@@ -1,4 +1,4 @@
-/** Cliente tipado de la API de Meeple RAG. */
+/** Cliente tipado de la API de Arbitrio. */
 
 export interface Game {
   id: string;
@@ -60,7 +60,7 @@ async function parseError(response: Response): Promise<never> {
 // sesion: la instancia publica es de solo lectura y esto es la llave que usa
 // quien la administra para cargar el corpus desde la propia interfaz.
 
-const TOKEN_KEY = 'meeple.adminToken';
+const TOKEN_KEY = 'arbitrio.adminToken';
 
 export function readAdminToken(): string | null {
   try {

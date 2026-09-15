@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     # --- Base de datos -----------------------------------------------------
     # Postgres local (docker-compose) o el pooler de Supabase.
-    database_url: str = "postgresql://meeple:meeple@localhost:5433/meeple"
+    database_url: str = "postgresql://arbitrio:arbitrio@localhost:5433/arbitrio"
 
     # --- Google Gemini -----------------------------------------------------
     gemini_api_key: str = ""

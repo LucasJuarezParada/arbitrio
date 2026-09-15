@@ -28,7 +28,7 @@ def _serve_with_selector_loop(config: uvicorn.Config) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Arranca la API de Meeple RAG")
+    parser = argparse.ArgumentParser(description="Arranca la API de Arbitrio")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reload", action="store_true", help="Recarga en caliente")

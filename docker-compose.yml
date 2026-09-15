@@ -4,21 +4,21 @@
 services:
   db:
     image: pgvector/pgvector:pg17
-    container_name: meeple-db
+    container_name: arbitrio-db
     environment:
-      POSTGRES_USER: meeple
-      POSTGRES_PASSWORD: meeple
-      POSTGRES_DB: meeple
+      POSTGRES_USER: arbitrio
+      POSTGRES_PASSWORD: arbitrio
+      POSTGRES_DB: arbitrio
     ports:
       # 5433 en el host para no chocar con un Postgres ya instalado.
       - "5433:5432"
     volumes:
-      - meeple-pgdata:/var/lib/postgresql/data
+      - arbitrio-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U meeple -d meeple"]
+      test: ["CMD-SHELL", "pg_isready -U arbitrio -d arbitrio"]
       interval: 5s
       timeout: 3s
       retries: 10
 
 volumes:
-  meeple-pgdata:
+  arbitrio-pgdata:

@@ -19,7 +19,7 @@ from app.db import repository
 from app.db.pool import transaction
 from app.models.schemas import AskIn, AskOut, GameOut, IngestOut
 
-logger = logging.getLogger("meeple.api")
+logger = logging.getLogger("arbitrio.api")
 
 router = APIRouter(prefix="/api")
 

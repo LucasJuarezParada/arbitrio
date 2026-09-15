@@ -1,4 +1,4 @@
-# Meeple RAG
+# Arbitrio
 
 Aplicación web para resolver dudas de reglas de juegos de mesa. Subes el PDF de un
 reglamento y preguntas en lenguaje natural; la respuesta sale **únicamente** del texto
@@ -139,7 +139,10 @@ pero no se sube ni se borra. Para cargar reglamentos, abre la web, despliega
 en `localStorage` y el formulario de subida aparece. También sirve `curl`:
 
 ```bash
-curl -X POST https://TU-SERVICIO.onrender.com/api/games/documents   -H "X-Admin-Token: TU_TOKEN"   -F file=@reglamento.pdf -F title="Puerto Lunar"
+curl -X POST https://TU-SERVICIO.onrender.com/api/games/documents \
+  -H "X-Admin-Token: TU_TOKEN" \
+  -F file=@reglamento.pdf \
+  -F title="Puerto Lunar"
 ```
 
 Sin `ADMIN_TOKEN` en el entorno la guardia se desactiva entera, que es lo que
@@ -176,8 +179,12 @@ va al log del servidor y al cliente le llega una frase.
 
 ```bash
 docker compose up -d                      # Postgres local
-docker build -t meeple-rag:local .
-docker run --rm -p 8000:8000   -e DATABASE_URL="postgresql://meeple:meeple@host.docker.internal:5433/meeple"   -e GEMINI_API_KEY="..."   -e ADMIN_TOKEN="pruebas"   meeple-rag:local
+docker build -t arbitrio:local .
+docker run --rm -p 8000:8000 \
+  -e DATABASE_URL="postgresql://arbitrio:arbitrio@host.docker.internal:5433/arbitrio" \
+  -e GEMINI_API_KEY="..." \
+  -e ADMIN_TOKEN="pruebas" \
+  arbitrio:local
 ```
 
 La aplicación entera queda en `http://localhost:8000`.
@@ -244,7 +251,10 @@ servicios reales, no con mocks que solo confirmarían lo que ya damos por supues
 - **Sin usuarios.** `ADMIN_TOKEN` es una llave única compartida, no un sistema de
   cuentas: basta para que una instancia pública no sea escribible por cualquiera,
   pero no distingue quién sube qué ni permite corpus separados por persona.
-- **El techo real lo pone la cuota de Gemini.** El nivel gratuito permite 5
-  generaciones por minuto en todo el proyecto, así que varias visitas
-  simultáneas ven un aviso de servicio no disponible por más holgado que sea el
-  tope por cliente.
+- **El techo real lo pone la cuota de Gemini.** El nivel gratuito de
+  `gemini-3.8-flash` permite 5 generaciones por minuto y **20 al día** en todo el
+  proyecto, no por visitante. Una instancia pública agota la cuota del día con las
+  primeras veinte preguntas y a partir de ahí solo devuelve el aviso de servicio no
+  disponible, por holgado que sea el tope por cliente. Para que una demo aguante
+  hay que activar facturación en la API o bajar a un modelo con cuota gratuita más
+  amplia.

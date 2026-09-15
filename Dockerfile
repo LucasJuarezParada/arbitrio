@@ -46,8 +46,8 @@ COPY --from=frontend /build/dist ./static
 # reescribirlo, asi que una ejecucion remota de codigo no tendria donde
 # persistir dentro del contenedor. Nada necesita escribir en disco — los PDFs
 # se procesan en memoria y PYTHONDONTWRITEBYTECODE evita los .pyc.
-RUN useradd --create-home --uid 10001 meeple
-USER meeple
+RUN useradd --create-home --uid 10001 arbitrio
+USER arbitrio
 
 EXPOSE 8000
 

@@ -1,4 +1,4 @@
-"""Punto de entrada de la API de Meeple RAG."""
+"""Punto de entrada de la API de Arbitrio."""
 
 import logging
 from contextlib import asynccontextmanager
@@ -15,7 +15,7 @@ from app.core.ratelimit import RateLimiter
 from app.db.pool import apply_schema, create_pool
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-logger = logging.getLogger("meeple")
+logger = logging.getLogger("arbitrio")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Meeple RAG",
+    title="Arbitrio",
     description=(
         "API de preguntas y respuestas sobre reglamentos de juegos de mesa. "
         "Recuperación híbrida (pgvector + búsqueda léxica, fusionadas con RRF) "
@@ -112,4 +112,4 @@ else:
     # registrada antes del mount se impondria a el y taparia el index.html.
     @app.get("/", include_in_schema=False)
     async def root() -> dict[str, str]:
-        return {"servicio": "meeple-rag", "docs": "/docs"}
+        return {"servicio": "arbitrio", "docs": "/docs"}

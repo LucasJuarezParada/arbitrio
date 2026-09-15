@@ -1,4 +1,4 @@
--- Meeple RAG — esquema Postgres + pgvector
+-- Arbitrio — esquema Postgres + pgvector
 -- Idempotente: se puede ejecutar varias veces sin romper nada.
 -- Ejecutar en el SQL Editor de Supabase o contra el Postgres local de docker-compose.
 

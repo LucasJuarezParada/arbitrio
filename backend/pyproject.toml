@@ -1,5 +1,5 @@
 [project]
-name = "meeple-rag-backend"
+name = "arbitrio-backend"
 version = "0.1.0"
 description = "API RAG para consultar reglamentos de juegos de mesa"
 requires-python = ">=3.12"

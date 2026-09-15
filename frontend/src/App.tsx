@@ -109,7 +109,7 @@ export default function App() {
     <div className="shell">
       <header className="masthead">
         <h1>
-          Meeple<em>.</em>
+          Arbitrio<em>.</em>
         </h1>
         <p>
           Sube el reglamento de un juego de mesa y pregunta dudas de reglas. Cada
