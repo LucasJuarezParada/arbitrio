@@ -125,6 +125,12 @@ El repositorio trae un [`render.yaml`](render.yaml), así que en Render basta co
 | `GEMINI_API_KEY` | La clave de Google AI Studio |
 | `ADMIN_TOKEN` | Lo genera Render; se consulta en *Environment* |
 
+El blueprint fija además `GENERATION_MODEL=gemini-3.5-flash-lite`, y no por
+ahorrar: el nivel gratuito de `gemini-3.8-flash` se agota en **20 generaciones al
+día por proyecto**, y esa cuota es *por modelo*, así que flash-lite llega con
+presupuesto propio. La pérdida de calidad es pequeña porque el modelo no razona
+sobre las reglas — reformula y cita fragmentos que ya le llegan dados.
+
 Conviene que el proyecto de Supabase esté en la misma región que el servicio
 (`frankfurt` en el blueprint) para no pagar un salto transatlántico por consulta.
 
@@ -257,4 +263,4 @@ servicios reales, no con mocks que solo confirmarían lo que ya damos por supues
   primeras veinte preguntas y a partir de ahí solo devuelve el aviso de servicio no
   disponible, por holgado que sea el tope por cliente. Para que una demo aguante
   hay que activar facturación en la API o bajar a un modelo con cuota gratuita más
-  amplia.
+  amplia. El despliegue de este repositorio hace lo segundo.

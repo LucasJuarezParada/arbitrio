@@ -26,6 +26,14 @@ services:
       - key: GEMINI_API_KEY
         sync: false
 
+      # El nivel gratuito de gemini-3.8-flash se agota en 20 generaciones al día
+      # por proyecto, y la cuota es POR MODELO: flash-lite tiene su propio
+      # presupuesto. Aquí basta de sobra, porque el modelo no razona sobre las
+      # reglas — reformula y cita fragmentos que ya le llegan dados. En local
+      # sigue valiendo el modelo por defecto de config.py.
+      - key: GENERATION_MODEL
+        value: gemini-3.5-flash-lite
+
       # Cierra ingesta y borrado. Render genera el valor al crear el servicio;
       # se consulta en Environment del panel. Sin esta variable la instancia
       # queda abierta a que cualquiera suba PDFs contra tu cuota de Gemini.
