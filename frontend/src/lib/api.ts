@@ -28,7 +28,19 @@ export interface IngestResult {
   already_ingested: boolean;
 }
 
-export class ApiError extends Error {}
+export interface Config {
+  /** Si la instancia exige token de administrador para subir y borrar. */
+  writes_protected: boolean;
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status = 0,
+  ) {
+    super(message);
+  }
+}
 
 async function parseError(response: Response): Promise<never> {
   let detail = `Error ${response.status}`;
@@ -38,7 +50,45 @@ async function parseError(response: Response): Promise<never> {
   } catch {
     // Respuesta sin JSON (un 502 de un proxy, por ejemplo): vale el estado.
   }
-  throw new ApiError(detail);
+  throw new ApiError(detail, response.status);
+}
+
+// ---------------------------------------------------------------------------
+// Token de administrador
+// ---------------------------------------------------------------------------
+// Vive en localStorage y solo viaja en las peticiones de escritura. No es una
+// sesion: la instancia publica es de solo lectura y esto es la llave que usa
+// quien la administra para cargar el corpus desde la propia interfaz.
+
+const TOKEN_KEY = 'meeple.adminToken';
+
+export function readAdminToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    // Safari en navegacion privada lanza al tocar localStorage.
+    return null;
+  }
+}
+
+export function storeAdminToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Sin persistencia el token dura lo que la pestana; es aceptable.
+  }
+}
+
+function adminHeaders(): Record<string, string> {
+  const token = readAdminToken();
+  return token ? { 'X-Admin-Token': token } : {};
+}
+
+export async function fetchConfig(): Promise<Config> {
+  const response = await fetch('/api/config');
+  if (!response.ok) return parseError(response);
+  return (await response.json()) as Config;
 }
 
 export async function fetchGames(): Promise<Game[]> {
@@ -57,13 +107,20 @@ export async function uploadRulebook(
   form.append('title', title);
   if (publisher.trim()) form.append('publisher', publisher.trim());
 
-  const response = await fetch('/api/games/documents', { method: 'POST', body: form });
+  const response = await fetch('/api/games/documents', {
+    method: 'POST',
+    headers: adminHeaders(),
+    body: form,
+  });
   if (!response.ok) return parseError(response);
   return (await response.json()) as IngestResult;
 }
 
 export async function deleteGame(slug: string): Promise<void> {
-  const response = await fetch(`/api/games/${slug}`, { method: 'DELETE' });
+  const response = await fetch(`/api/games/${slug}`, {
+    method: 'DELETE',
+    headers: adminHeaders(),
+  });
   if (!response.ok) return parseError(response);
 }
 
@@ -92,7 +149,7 @@ export async function askStream(
     signal,
   });
   if (!response.ok) return parseError(response);
-  if (!response.body) throw new ApiError('La respuesta no trae cuerpo.');
+  if (!response.body) throw new ApiError('La respuesta no trae cuerpo.', response.status);
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();

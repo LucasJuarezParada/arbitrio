@@ -1,0 +1,33 @@
+# Blueprint de Render: describe el servicio para no configurarlo a mano.
+#
+# La base de datos no está aquí a propósito. Render ofrece Postgres, pero sin
+# pgvector en el plan gratuito, así que los embeddings viven en Supabase — que
+# es Postgres con la extensión ya instalada — y aquí solo llega su DATABASE_URL.
+
+services:
+  - type: web
+    name: meeple-rag
+    runtime: docker
+    plan: free
+    # Frankfurt es la región europea del plan gratuito; conviene que Supabase
+    # esté en la misma zona para no pagar un salto de Atlántico por consulta.
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+
+    envVars:
+      # Supabase > Project Settings > Database > Connection string > Session
+      # pooler. Tiene que ser el pooler: la conexión directa solo escucha por
+      # IPv6 y Render no tiene salida IPv6.
+      - key: DATABASE_URL
+        sync: false
+
+      # https://aistudio.google.com/apikey
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # Cierra ingesta y borrado. Render genera el valor al crear el servicio;
+      # se consulta en Environment del panel. Sin esta variable la instancia
+      # queda abierta a que cualquiera suba PDFs contra tu cuota de Gemini.
+      - key: ADMIN_TOKEN
+        generateValue: true

@@ -34,9 +34,25 @@ class Settings(BaseSettings):
     # --- API ---------------------------------------------------------------
     cors_origins: str = "http://localhost:5173"
 
+    # Protege subida y borrado de reglamentos. Vacío (el caso local) deja ambos
+    # abiertos; con valor, exigen la cabecera X-Admin-Token. En una instancia
+    # pública sin esto cualquiera puede agotar la cuota de embeddings subiendo
+    # PDFs, o vaciar el corpus con un DELETE.
+    admin_token: str = ""
+
+    # Tope de consultas por cliente y ventana. Las preguntas son publicas, pero
+    # cada una gasta cuota de Gemini: sin tope, un bucle agota la cuota de la
+    # instancia. 0 desactiva el limitador (util en local y en los tests).
+    rate_limit_requests: int = 15
+    rate_limit_window_seconds: float = 60.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def writes_protected(self) -> bool:
+        return bool(self.admin_token)
 
 
 @lru_cache

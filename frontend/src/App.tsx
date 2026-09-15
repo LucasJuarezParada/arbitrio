@@ -3,7 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Answer from './components/Answer';
 import Sidebar from './components/Sidebar';
 import SourceList from './components/SourceList';
-import { ApiError, askStream, fetchGames, type Game, type Source } from './lib/api';
+import {
+  ApiError,
+  askStream,
+  fetchConfig,
+  fetchGames,
+  type Game,
+  type Source,
+} from './lib/api';
 
 const SUGERENCIAS = [
   '¿Cuándo termina la partida?',
@@ -21,6 +28,9 @@ interface Exchange {
 
 export default function App() {
   const [games, setGames] = useState<Game[]>([]);
+  // Se asume protegido hasta saberlo: mientras carga es preferible no ofrecer
+  // un formulario de subida que quiza no este disponible.
+  const [writesProtected, setWritesProtected] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [exchange, setExchange] = useState<Exchange | null>(null);
@@ -35,6 +45,13 @@ export default function App() {
   }, []);
 
   useEffect(refreshGames, [refreshGames]);
+
+  useEffect(() => {
+    void fetchConfig()
+      .then((config) => setWritesProtected(config.writes_protected))
+      // Una instancia antigua sin /api/config se comporta como la de siempre.
+      .catch(() => setWritesProtected(false));
+  }, []);
 
   // Al desmontar, corta cualquier stream vivo para no dejar fetch huerfanos.
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -103,6 +120,7 @@ export default function App() {
       <Sidebar
         games={games}
         selected={selected}
+        writesProtected={writesProtected}
         onSelect={setSelected}
         onCorpusChange={refreshGames}
       />
@@ -124,7 +142,7 @@ export default function App() {
             rows={1}
             placeholder={
               corpusEmpty
-                ? 'Sube primero un reglamento en PDF…'
+                ? 'Todavía no hay ningún reglamento que consultar…'
                 : '¿Cuántas cartas robo al final del turno?'
             }
             disabled={corpusEmpty}
@@ -166,9 +184,11 @@ export default function App() {
           <section className="empty">
             <h2>{corpusEmpty ? 'Empieza por un reglamento' : 'Pregunta lo que quieras'}</h2>
             <p>
-              {corpusEmpty
-                ? 'Sube el PDF de un reglamento en el panel de la izquierda. Se trocea, se indexa y queda listo para consultar en unos segundos.'
-                : 'Las respuestas salen únicamente del texto de los reglamentos cargados. Si algo no está en el PDF, se dice en lugar de inventarlo.'}
+              {!corpusEmpty
+                ? 'Las respuestas salen únicamente del texto de los reglamentos cargados. Si algo no está en el PDF, se dice en lugar de inventarlo.'
+                : writesProtected
+                  ? 'Esta instancia todavía no tiene ningún reglamento indexado.'
+                  : 'Sube el PDF de un reglamento en el panel de la izquierda. Se trocea, se indexa y queda listo para consultar en unos segundos.'}
             </p>
             {!corpusEmpty && (
               <div className="suggestions">

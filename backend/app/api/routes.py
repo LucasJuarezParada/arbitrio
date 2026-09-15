@@ -1,6 +1,7 @@
 """Endpoints HTTP de la API."""
 
 import json
+import logging
 from collections.abc import AsyncIterator
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import GeminiDep, PoolDep, SettingsDep
+from app.api.security import AdminDep, RateLimitDep
 from app.core import rag
 from app.core.chunking import chunk_pages
 from app.core.gemini import GeminiError
@@ -17,7 +19,20 @@ from app.db import repository
 from app.db.pool import transaction
 from app.models.schemas import AskIn, AskOut, GameOut, IngestOut
 
+logger = logging.getLogger("meeple.api")
+
 router = APIRouter(prefix="/api")
+
+# Los fallos de los servicios externos se registran enteros en el servidor y
+# hacia el cliente sale una frase. El texto de un GeminiError trae el volcado
+# del error del proveedor —cuotas, modelos, enlaces internos—, que no le
+# corresponde a un visitante anónimo y además no le dice nada útil.
+ERROR_GENERACION = (
+    "El servicio de respuestas no está disponible ahora mismo. "
+    "Inténtalo de nuevo en unos segundos."
+)
+ERROR_EMBEDDING = "No se ha podido indexar el reglamento: el servicio de embeddings ha fallado."
+ERROR_CONSULTA = "No se ha podido preparar la búsqueda. Inténtalo de nuevo en unos segundos."
 
 
 @router.get("/health", tags=["sistema"])
@@ -27,10 +42,25 @@ async def health(pool: PoolDep) -> dict[str, str]:
         async with pool.connection() as conn:
             await conn.execute("select 1;")
     except Exception as exc:  # noqa: BLE001
+        # El str() de una excepcion de psycopg lleva host, puerto y usuario de
+        # la base de datos: reconocimiento gratis para quien sondee el endpoint,
+        # que ademas es publico porque Render lo usa como healthcheck.
+        logger.exception("Healthcheck fallido")
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, f"Base de datos inaccesible: {exc}"
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Base de datos inaccesible."
         ) from exc
     return {"status": "ok"}
+
+
+@router.get("/config", tags=["sistema"])
+async def config(settings: SettingsDep) -> dict[str, bool]:
+    """Ajustes que la interfaz necesita conocer antes de pintarse.
+
+    Hoy solo si la instancia protege las escrituras: con eso el frontend sabe
+    si ofrecer el formulario de subida o presentarse como una demo de solo
+    lectura, en vez de dejar al visitante toparse con un 401.
+    """
+    return {"writes_protected": settings.writes_protected}
 
 
 @router.get("/games", response_model=list[GameOut], tags=["juegos"])
@@ -44,6 +74,7 @@ async def get_games(pool: PoolDep) -> list[GameOut]:
     response_model=IngestOut,
     status_code=status.HTTP_201_CREATED,
     tags=["juegos"],
+    dependencies=[AdminDep],
 )
 async def ingest_rulebook(
     pool: PoolDep,
@@ -92,7 +123,8 @@ async def ingest_rulebook(
     try:
         embeddings = await gemini.embed_documents([c.content for c in chunks])
     except GeminiError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        logger.error("Indexación de '%s' fallida: %s", slug, exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, ERROR_EMBEDDING) from exc
 
     async with transaction(pool) as conn:
         document_id = await repository.insert_document(
@@ -110,24 +142,32 @@ async def ingest_rulebook(
     )
 
 
-@router.delete("/games/{slug}", status_code=status.HTTP_204_NO_CONTENT, tags=["juegos"])
+@router.delete(
+    "/games/{slug}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["juegos"],
+    dependencies=[AdminDep],
+)
 async def remove_game(slug: str, pool: PoolDep) -> None:
     if not await repository.delete_game(pool, slug):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No existe el juego '{slug}'.")
 
 
-@router.post("/ask", response_model=AskOut, tags=["consultas"])
+@router.post(
+    "/ask", response_model=AskOut, tags=["consultas"], dependencies=[RateLimitDep]
+)
 async def ask(payload: AskIn, pool: PoolDep, gemini: GeminiDep, settings: SettingsDep) -> AskOut:
     """Responde una duda de reglas y devuelve respuesta y citas de una vez."""
     rows = await _retrieve(payload, pool, gemini, settings)
     try:
         parts = [token async for token in rag.stream_answer(gemini, payload.question, rows)]
     except GeminiError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        logger.error("Generación fallida: %s", exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, ERROR_GENERACION) from exc
     return AskOut(answer="".join(parts), sources=rag.to_sources(rows))
 
 
-@router.post("/ask/stream", tags=["consultas"])
+@router.post("/ask/stream", tags=["consultas"], dependencies=[RateLimitDep])
 async def ask_stream(
     payload: AskIn, pool: PoolDep, gemini: GeminiDep, settings: SettingsDep
 ) -> StreamingResponse:
@@ -146,7 +186,8 @@ async def ask_stream(
             async for token in rag.stream_answer(gemini, payload.question, rows):
                 yield _sse("token", {"text": token})
         except GeminiError as exc:
-            yield _sse("error", {"message": str(exc)})
+            logger.error("Generación en streaming fallida: %s", exc)
+            yield _sse("error", {"message": ERROR_GENERACION})
         yield _sse("done", {})
 
     return StreamingResponse(
@@ -195,7 +236,8 @@ async def _retrieve(payload: AskIn, pool: PoolDep, gemini: GeminiDep, settings: 
     try:
         embedding = await gemini.embed_query(payload.question)
     except GeminiError as exc:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+        logger.error("Embedding de la consulta fallido: %s", exc)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, ERROR_CONSULTA) from exc
 
     return await repository.search_chunks(
         pool,

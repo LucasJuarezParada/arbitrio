@@ -278,6 +278,7 @@ textarea {
 }
 
 .field input[type='text'],
+.field input[type='password'],
 .field input[type='file'] {
   padding: var(--space-2) var(--space-3);
   background: var(--ink-900);
@@ -286,8 +287,14 @@ textarea {
   transition: border-color var(--fast) var(--ease);
 }
 
-.field input[type='text']:focus {
+.field input[type='text']:focus,
+.field input[type='password']:focus {
   border-color: var(--brass-deep);
+}
+
+.field input[type='password'] {
+  font-family: var(--font-mono);
+  letter-spacing: 0.08em;
 }
 
 .field input[type='file'] {
@@ -335,6 +342,65 @@ textarea {
   background: var(--ink-600);
   color: var(--paper-faint);
   cursor: not-allowed;
+}
+
+/* ------------------------------------------------- Acceso de administrador */
+/* Deliberadamente apagado: en la instancia publica lo que importa es preguntar,
+   y esto solo lo usa quien mantiene el corpus. */
+
+.admin-gate {
+  margin-top: var(--space-3);
+  border-top: var(--edge);
+  padding-top: var(--space-3);
+}
+
+.admin-gate > summary {
+  color: var(--paper-faint);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--fast) var(--ease);
+}
+
+.admin-gate > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-gate > summary::before {
+  content: '▸ ';
+  display: inline-block;
+  transition: transform var(--fast) var(--ease);
+}
+
+.admin-gate[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.admin-gate > summary:hover,
+.admin-gate > summary:focus-visible {
+  color: var(--paper-dim);
+}
+
+.admin-gate > form {
+  margin-top: var(--space-3);
+}
+
+.admin-gate__exit {
+  margin-top: var(--space-3);
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--paper-faint);
+  font-size: var(--text-xs);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--fast) var(--ease);
+}
+
+.admin-gate__exit:hover,
+.admin-gate__exit:focus-visible {
+  color: var(--brass);
 }
 
 .notice {

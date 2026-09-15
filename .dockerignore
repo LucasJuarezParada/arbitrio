@@ -1,0 +1,39 @@
+# Todo lo que no debe entrar en el contexto de build: acelera la subida y, en el
+# caso de .env, evita que un secreto acabe dentro de una capa de la imagen.
+
+.git/
+.gitignore
+.gstack/
+docs/
+README.md
+LICENSE
+docker-compose.yml
+
+# --- Secretos -------------------------------------------------------------
+**/.env
+**/.env.*
+!**/.env.example
+
+# --- Python ---------------------------------------------------------------
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.egg-info/
+backend/tests/
+backend/scripts/
+backend/data/
+backend/static/
+
+# --- Node -----------------------------------------------------------------
+**/node_modules/
+frontend/dist/
+**/*.tsbuildinfo
+
+# --- Varios ---------------------------------------------------------------
+**/*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

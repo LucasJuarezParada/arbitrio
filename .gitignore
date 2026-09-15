@@ -19,6 +19,9 @@ node_modules/
 frontend/dist/
 *.local
 
+# --- Build del frontend servido por la API (lo genera el Dockerfile) --------
+backend/static/
+
 # --- Datos y subidas ------------------------------------------------------
 data/uploads/
 *.pdf

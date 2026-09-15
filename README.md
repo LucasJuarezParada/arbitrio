@@ -94,14 +94,93 @@ cd backend
 ./scripts/seed.sh
 ```
 
-## Despliegue con Supabase
+## Despliegue
 
-Supabase es Postgres, así que el único cambio es `DATABASE_URL`:
+Se despliega como **un solo servicio**: el [`Dockerfile`](Dockerfile) compila el
+frontend y la API sirve el resultado. Como ambos comparten origen, las rutas
+relativas `/api/…` del frontend siguen funcionando igual que detrás del proxy de
+Vite, y no hacen falta ni `CORS_ORIGINS` ni una variable con la URL del backend.
 
-1. Crea un proyecto y copia la cadena del *Session pooler*
-   (*Project Settings → Database → Connection string*).
-2. Pégala en `DATABASE_URL`.
-3. Arranca la API: aplica el esquema y crea la extensión `vector` por su cuenta.
+La base de datos va aparte, en Supabase: el Postgres del plan gratuito de Render
+no trae pgvector.
+
+### 1. Base de datos
+
+Crea un proyecto en [Supabase](https://supabase.com) y copia la cadena del
+*Session pooler* (*Project Settings → Database → Connection string*). Tiene que
+ser **el pooler**, no la conexión directa: esta última solo escucha por IPv6 y
+Render no tiene salida IPv6.
+
+No hay que ejecutar nada más: la API aplica `schema.sql` al arrancar y crea la
+extensión `vector` por su cuenta.
+
+### 2. Servicio
+
+El repositorio trae un [`render.yaml`](render.yaml), así que en Render basta con
+*New → Blueprint* y apuntar al repositorio. Quedan tres variables:
+
+| Variable | Valor |
+|----------|-------|
+| `DATABASE_URL` | La cadena del pooler de Supabase |
+| `GEMINI_API_KEY` | La clave de Google AI Studio |
+| `ADMIN_TOKEN` | Lo genera Render; se consulta en *Environment* |
+
+Conviene que el proyecto de Supabase esté en la misma región que el servicio
+(`frankfurt` en el blueprint) para no pagar un salto transatlántico por consulta.
+
+El plan gratuito duerme el servicio tras 15 minutos sin tráfico: la primera
+visita después de un rato tarda unos 50 segundos en despertarlo.
+
+### 3. Corpus
+
+Con `ADMIN_TOKEN` configurado la instancia es de **solo lectura**: se consulta,
+pero no se sube ni se borra. Para cargar reglamentos, abre la web, despliega
+*Tengo la llave de administrador* en el panel izquierdo y pega el token; queda
+en `localStorage` y el formulario de subida aparece. También sirve `curl`:
+
+```bash
+curl -X POST https://TU-SERVICIO.onrender.com/api/games/documents   -H "X-Admin-Token: TU_TOKEN"   -F file=@reglamento.pdf -F title="Puerto Lunar"
+```
+
+Sin `ADMIN_TOKEN` en el entorno la guardia se desactiva entera, que es lo que
+hace cómodo el desarrollo local.
+
+### Qué cambia al quedar expuesto
+
+Publicar una instancia introduce dos problemas que no existen en local, y el
+código los trata de forma distinta:
+
+**Las escrituras se cierran con llave.** `ADMIN_TOKEN` protege ingesta y
+borrado. Es una llave compartida, no un sistema de cuentas, pero es la
+diferencia entre un corpus estable y uno que cualquiera puede vaciar.
+
+**Las consultas no se pueden cerrar — son el producto — así que se limitan.**
+Cada pregunta gasta una llamada de embedding y otra de generación contra una
+cuota ajena, y un bucle de `curl` la agota para todos los visitantes. Hay un
+tope por cliente (`RATE_LIMIT_REQUESTS` cada `RATE_LIMIT_WINDOW_SECONDS`, 15
+por minuto de serie) en
+[`ratelimit.py`](backend/app/core/ratelimit.py). Es una ventana deslizante en
+memoria, válida porque el despliegue es de una sola instancia: con varias
+réplicas cada una llevaría su cuenta y el tope real se multiplicaría.
+
+El cliente se identifica por la primera entrada de `X-Forwarded-For`, porque
+detrás del proxy de Render `request.client.host` es la dirección del propio
+proxy e igual para todo el mundo. Esa cabecera es falsificable, así que el tope
+acota el uso perezoso o accidental, no a un atacante decidido.
+
+**Los errores de los servicios externos no se reenvían tal cual.** El texto de
+un error de Gemini trae su propio volcado —cuotas, modelos, enlaces internos—;
+va al log del servidor y al cliente le llega una frase.
+
+### Probar la imagen antes de desplegar
+
+```bash
+docker compose up -d                      # Postgres local
+docker build -t meeple-rag:local .
+docker run --rm -p 8000:8000   -e DATABASE_URL="postgresql://meeple:meeple@host.docker.internal:5433/meeple"   -e GEMINI_API_KEY="..."   -e ADMIN_TOKEN="pruebas"   meeple-rag:local
+```
+
+La aplicación entera queda en `http://localhost:8000`.
 
 ## Detalles de implementación que conviene saber
 
@@ -130,11 +209,15 @@ y hay que construir el bucle a mano. En Linux y macOS `run.py` equivale a lanzar
 | Método | Ruta | Descripción |
 |--------|------|-------------|
 | `GET` | `/api/health` | Estado de la API y de la base de datos |
+| `GET` | `/api/config` | Si la instancia protege las escrituras |
 | `GET` | `/api/games` | Juegos del corpus con sus recuentos |
-| `POST` | `/api/games/documents` | Ingesta un reglamento (multipart: `file`, `title`, `publisher`) |
-| `DELETE` | `/api/games/{slug}` | Borra un juego y, en cascada, sus fragmentos |
+| `POST` | `/api/games/documents` | 🔒 Ingesta un reglamento (multipart: `file`, `title`, `publisher`) |
+| `DELETE` | `/api/games/{slug}` | 🔒 Borra un juego y, en cascada, sus fragmentos |
 | `POST` | `/api/ask` | Pregunta; devuelve respuesta y citas de una vez |
 | `POST` | `/api/ask/stream` | Igual, en streaming SSE (`sources` → `token`… → `done`) |
+
+🔒 Exige la cabecera `X-Admin-Token` cuando la variable `ADMIN_TOKEN` está
+definida. Sin ella, abiertos.
 
 Documentación interactiva en `/docs`.
 
@@ -158,5 +241,10 @@ servicios reales, no con mocks que solo confirmarían lo que ya damos por supues
   Para un corpus en inglés hay que cambiar la configuración y reindexar.
 - **Sin historial de conversación.** Cada pregunta se resuelve por separado; no hay
   seguimiento del tipo "¿y si son cuatro jugadores?".
-- **Sin autenticación.** Cualquiera que llegue a la instancia puede subir y borrar
-  reglamentos.
+- **Sin usuarios.** `ADMIN_TOKEN` es una llave única compartida, no un sistema de
+  cuentas: basta para que una instancia pública no sea escribible por cualquiera,
+  pero no distingue quién sube qué ni permite corpus separados por persona.
+- **El techo real lo pone la cuota de Gemini.** El nivel gratuito permite 5
+  generaciones por minuto en todo el proyecto, así que varias visitas
+  simultáneas ven un aviso de servicio no disponible por más holgado que sea el
+  tope por cliente.
