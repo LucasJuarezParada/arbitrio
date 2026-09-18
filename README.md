@@ -34,6 +34,12 @@ un `ts_rank` sin tener que normalizar dos escalas que no son comparables. Todo o
 dentro de Postgres, en la función `match_chunks` de
 [`schema.sql`](backend/app/db/schema.sql).
 
+Ese párrafo era, hasta hace poco, una declaración de intenciones sin comprobar. Ahora
+hay un banco de evaluación que la mide: el híbrido saca **MRR 0.757** frente a 0.594
+del vectorial solo y 0.720 del léxico solo, y la ventaja se concentra justo donde
+debe — en las preguntas cuya respuesta es distinta en cada juego. Los números y cómo
+reproducirlos están en [Evaluación de la recuperación](#evaluación-de-la-recuperación).
+
 **Citas a nivel de página.** Cada fragmento guarda el rango de páginas y el epígrafe
 del que salió. El modelo tiene orden de citar `[1]`, `[2]`… y la interfaz convierte
 esas marcas en chips pinchables que resaltan el fragmento original. Una respuesta que
@@ -59,6 +65,7 @@ parten por el ancho de columna del PDF en vez de por su significado.
 | Embeddings | Gemini `gemini-embedding-2`, 768 dims, normalizados |
 | Generación | Gemini `gemini-3.8-flash` en local, `gemini-3.5-flash-lite` en el despliegue, respuesta en streaming (SSE) |
 | Frontend | React 19 · TypeScript estricto · Vite 6 · sin librería de UI |
+| Evaluación | Conjunto dorado propio · Hit@k, Recall@k, MRR, nDCG@k · sin dependencias |
 
 ## Puesta en marcha
 
@@ -86,13 +93,28 @@ contra una conexión suelta antes de abrir el pool.
 
 ### Corpus de ejemplo
 
-El repositorio no incluye reglamentos reales, por licencia. Trae un generador de un
-reglamento ficticio ("Puerto Lunar") para poder probar sin depender de nada externo:
+El repositorio no incluye reglamentos reales, por licencia. Trae en su lugar cuatro
+reglamentos ficticios en [`scripts/corpus/`](backend/scripts/corpus/) — Puerto Lunar,
+Raíz de Invierno, El Último Tranvía y Cofradía del Yunque — que se generan a PDF y se
+ingestan de una vez:
 
 ```bash
 cd backend
-./scripts/seed.sh
+./scripts/seed.sh          # genera los PDFs y los sube a la API local
 ```
+
+No son cuatro juegos porque cuatro luzca más que uno. Están escritos para **pisarse
+entre sí**: los cuatro tienen fases con el mismo nombre, límites de mano con la misma
+cifra y recursos homónimos, pero resueltos de forma distinta y a veces contradictoria.
+La ficha de Primer Jugador pasa a la izquierda en Puerto Lunar y a la derecha en Raíz
+de Invierno; el Cristal vale 2 puntos en Puerto Lunar y ninguno en Cofradía del Yunque;
+en Puerto Lunar se comercia libremente entre jugadores y en Cofradía está prohibido.
+
+Con un solo reglamento de seis fragmentos, cualquier recuperador acierta por descarte y
+no hay nada que medir. Con cuatro que se contradicen, la pregunta "¿puedo cambiar
+recursos con otro jugador?" tiene dos respuestas opuestas en el corpus y recuperar la
+del juego equivocado es un fallo de verdad. Eso es lo que hace que la evaluación diga
+algo.
 
 ## Despliegue
 
@@ -234,18 +256,111 @@ definida. Sin ella, abiertos.
 
 Documentación interactiva en `/docs`.
 
+## Evaluación de la recuperación
+
+Un RAG no se puede juzgar leyendo dos respuestas y concluyendo que "va bien". El
+paquete [`evaluation/`](backend/evaluation/) mide la parte que sí es medible —qué
+fragmentos recupera la búsqueda y en qué orden— contra 35 preguntas anotadas a mano
+sobre el corpus de ejemplo.
+
+```bash
+cd backend
+python -m evaluation            # compara vectorial, léxico e híbrido
+python -m evaluation --sweep    # barre además rrf_k y los pesos
+python -m evaluation --fallos   # lista lo que el híbrido no resuelve
+```
+
+### Cómo está anotado
+
+Cada pregunta guarda fragmentos de texto **literales** del reglamento que la responde.
+Un fragmento recuperado cuenta como acierto si contiene alguno de esos textos y además
+pertenece al juego correcto. Anotar por texto y no por identificador de fragmento es lo
+que permite volver a trocear el corpus o cambiar el tamaño objetivo sin reetiquetar
+nada. Las preguntas se lanzan **sin filtro de juego**: el recuperador tiene que deducir
+de qué juego se habla, que es justo donde el corpus está diseñado para hacer daño.
+
+Las preguntas se agrupan en cuatro familias, porque el promedio global esconde lo
+interesante: `parafrasis` (la respuesta no comparte vocabulario con la pregunta),
+`literal` (nombres propios), `numerica` (cifras exactas) y `colision` (la misma regla
+existe en varios juegos con respuestas distintas).
+
+### Resultados
+
+23 fragmentos, 4 juegos, 35 preguntas. `Hit@k` es el porcentaje de preguntas con algún
+acierto en los primeros k; `MRR`, la media de 1/posición del primer acierto.
+
+| Recuperador | Hit@1 | Hit@3 | Hit@5 | Recall@5 | MRR | nDCG@5 |
+| --- | --- | --- | --- | --- | --- | --- |
+| vectorial (solo pgvector) | 31% | 83% | 100% | 99% | 0.594 | 0.694 |
+| léxico (solo `tsvector`) | 57% | 89% | 97% | 90% | 0.720 | 0.746 |
+| **híbrido (lo que sirve la API)** | **60%** | **97%** | 97% | 96% | **0.757** | **0.800** |
+
+MRR por familia:
+
+| Familia | n | vectorial | léxico | híbrido |
+| --- | --- | --- | --- | --- |
+| parafrasis | 6 | 0.514 | 0.639 | 0.556 |
+| literal | 4 | 0.675 | 1.000 | 0.875 |
+| numerica | 10 | 0.558 | 0.742 | 0.717 |
+| colision | 15 | 0.628 | 0.663 | **0.833** |
+
+El desglose es más honesto que el total. El léxico gana por su cuenta en `literal` y
+`numerica` — lógico, ahí la respuesta contiene la palabra exacta de la pregunta. Donde
+la fusión aporta algo que ningún brazo tiene por separado es en `colision`, la familia
+más grande y la única difícil: 0.833 frente a 0.663 y 0.628. Ese es el argumento
+entero a favor del híbrido, y no se ve en la media.
+
+### Lo que encontró la evaluación
+
+**La búsqueda híbrida no era híbrida.** La primera ejecución dio MRR 0.086 al brazo
+léxico y columnas idénticas dígito a dígito para "vectorial" e "híbrido". La causa:
+`websearch_to_tsquery` une los términos con AND, así que una pregunta en lenguaje
+natural exigía que sus siete palabras aparecieran en el mismo fragmento. Casi nunca
+ocurría, el brazo léxico devolvía cero filas y la fusión era vectorial pura sin que
+nada lo delatara. Sustituirlo por una disyunción de lexemas (`lexical_query` en
+`schema.sql`) subió ese brazo de **0.086 a 0.720**.
+
+**El peso de los brazos importa más que `rrf_k`.** Barrer la constante de
+amortiguación entre 5 y 120 no mueve ni un decimal sobre este corpus. Barrer los pesos
+sí: a 2:1 a favor del léxico, el híbrido pasa de 0.698 a 0.757 y mejora en tres de las
+cuatro familias. Esa proporción vive en `config.py` (`retrieval_weight_*`), no clavada
+en el SQL, para poder revisarla contra un corpus real.
+
+**Queda un fallo, y es el que tenía que quedar.** La única pregunta que el híbrido no
+resuelve en los cinco primeros puestos es "¿cuándo se acaba una partida de Cofradía del
+Yunque?", cuya respuesta está escrita como "la Cofradía cierra sus puertas" — sin una
+sola palabra en común con la pregunta. Está puesta a propósito para marcar el límite.
+
+### Qué NO mide esto
+
+Mide **recuperación**, no calidad de la respuesta generada: no hay nada aquí sobre si
+el modelo alucina, cita mal o reformula de forma engañosa. Eso exige otro montaje, con
+juez y presupuesto de generación, y el techo de cuota del nivel gratuito de Gemini lo
+hace poco práctico en este proyecto.
+
+Y los números salen de un corpus sintético de 23 fragmentos con preguntas escritas por
+la misma persona que escribió los reglamentos. Sirven para comparar configuraciones
+entre sí sobre igual terreno, que es para lo que están; no son una estimación de cómo
+se comportaría contra mil reglamentos reales.
+
 ## Tests
 
 ```bash
 cd backend
 .venv/Scripts/python -m pytest    # Linux/macOS: .venv/bin/python
-.venv/Scripts/python -m ruff check app/ tests/
+.venv/Scripts/python -m ruff check app/ tests/ evaluation/ scripts/
 ```
 
-Los tests cubren la reconstrucción del texto, el troceado, el formateo de citas y la
-normalización de vectores — la parte determinista, que es donde se decide la calidad
-de la recuperación. Las llamadas a Gemini y a Postgres se validan a mano contra los
-servicios reales, no con mocks que solo confirmarían lo que ya damos por supuesto.
+Los tests cubren la reconstrucción del texto, el troceado, el formateo de citas, la
+normalización de vectores y las métricas de recuperación — la parte determinista, que
+es donde se decide la calidad de la recuperación. Las llamadas a Gemini y a Postgres se
+validan a mano contra los servicios reales, no con mocks que solo confirmarían lo que
+ya damos por supuesto.
+
+`test_dataset.py` comprueba que cada texto anotado siga apareciendo literalmente en su
+reglamento y **solo** en él. Es la salvaguarda contra el fallo silencioso más probable
+de todo esto: retocar una frase de un reglamento y dejar huérfana una anotación, con lo
+que la evaluación pasaría a medir otra cosa sin avisar.
 
 ## Limitaciones conocidas
 
@@ -254,6 +369,14 @@ servicios reales, no con mocks que solo confirmarían lo que ya damos por supues
   Para un corpus en inglés hay que cambiar la configuración y reindexar.
 - **Sin historial de conversación.** Cada pregunta se resuelve por separado; no hay
   seguimiento del tipo "¿y si son cuatro jugadores?".
+- **La evaluación mide recuperación, no generación.** Hay números para saber si la
+  búsqueda encuentra el fragmento correcto, y ninguno para saber si el modelo lo usa
+  bien. Medir alucinación o fidelidad de la cita exige un juez y presupuesto de
+  generación que el nivel gratuito de Gemini no da.
+- **El conjunto de evaluación es sintético y pequeño.** 23 fragmentos y 35 preguntas
+  escritas por la misma persona que escribió los reglamentos. Vale para comparar
+  configuraciones entre sí; no para estimar el comportamiento sobre reglamentos
+  reales, ni para afinar pesos hasta el tercer decimal.
 - **Sin usuarios.** `ADMIN_TOKEN` es una llave única compartida, no un sistema de
   cuentas: basta para que una instancia pública no sea escribible por cualquiera,
   pero no distingue quién sube qué ni permite corpus separados por persona.
