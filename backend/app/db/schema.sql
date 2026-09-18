@@ -60,6 +60,39 @@ create index if not exists chunks_game_id_idx on chunks (game_id);
 create index if not exists documents_game_id_idx on documents (game_id);
 
 -- ---------------------------------------------------------------------------
+-- Consulta léxica
+-- ---------------------------------------------------------------------------
+-- Convierte la pregunta en una disyunción de sus lexemas: "fase | comerci | …".
+--
+-- Antes esto era `websearch_to_tsquery`, que une los términos con AND. Sobre una
+-- pregunta en lenguaje natural —"¿Cuántos ciclos dura una partida de Puerto
+-- Lunar?"— eso exige que las siete palabras aparezcan en el MISMO fragmento, y
+-- casi nunca ocurre: el brazo léxico devolvía cero filas en la mayoría de las
+-- preguntas y la búsqueda "híbrida" era vectorial pura sin que se notara.
+-- La evaluación de `evaluation/` lo destapó midiendo cada brazo por separado.
+--
+-- Con OR, el trabajo de decidir cuánto vale cada coincidencia pasa a
+-- `ts_rank_cd`, que es quien sabe hacerlo: pondera por frecuencia y por
+-- proximidad entre los términos encontrados.
+create or replace function lexical_query (query_text text)
+returns tsquery
+language sql
+immutable
+as $$
+    -- quote_literal: un lexema puede traer apóstrofos o guiones que to_tsquery
+    -- interpretaría como sintaxis de operador.
+    --
+    -- Una pregunta sin lexemas (solo signos, o solo palabras vacías) deja el
+    -- string_agg en NULL y la función devuelve NULL. Es deliberado: `fts @@ null`
+    -- no selecciona nada, que es justo lo que se quiere, y evita el `''::tsquery`
+    -- que parecía la alternativa obvia — ese literal emite un NOTICE de
+    -- "query doesn't contain lexemes" POR CADA FILA evaluada y llena el log del
+    -- servidor en cada búsqueda.
+    select to_tsquery('spanish', string_agg(quote_literal(lexeme), ' | '))
+    from unnest(to_tsvector('spanish', query_text)) as t (lexeme, positions, weights);
+$$;
+
+-- ---------------------------------------------------------------------------
 -- Búsqueda híbrida con Reciprocal Rank Fusion
 -- ---------------------------------------------------------------------------
 -- Dos recuperadores votan sobre el mismo corpus y se fusionan sus rankings:
@@ -126,13 +159,13 @@ as $$
     lexical as (
         select c.id,
                row_number() over (
-                   order by ts_rank_cd(c.fts, websearch_to_tsquery('spanish', query_text)) desc
+                   order by ts_rank_cd(c.fts, lexical_query(query_text)) desc
                ) as rank
         from chunks c
-        where c.fts @@ websearch_to_tsquery('spanish', query_text)
+        where c.fts @@ lexical_query(query_text)
           and w_lexical > 0
           and (filter_game_id is null or c.game_id = filter_game_id)
-        order by ts_rank_cd(c.fts, websearch_to_tsquery('spanish', query_text)) desc
+        order by ts_rank_cd(c.fts, lexical_query(query_text)) desc
         limit candidate_count
     )
     select c.id,
