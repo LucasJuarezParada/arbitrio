@@ -23,7 +23,10 @@ frontend/dist/
 backend/static/
 
 # --- Datos y subidas ------------------------------------------------------
-data/uploads/
+# `backend/data/` es todo artefacto generado: los PDFs del corpus sintético
+# (los reconstruye `python -m scripts.make_corpus`) y la caché de embeddings de
+# la evaluación. Nada de ahí debe viajar en el repositorio.
+data/
 *.pdf
 !docs/**/*.pdf
 

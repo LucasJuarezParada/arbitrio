@@ -23,6 +23,7 @@ docker-compose.yml
 **/*.egg-info/
 backend/tests/
 backend/scripts/
+backend/evaluation/
 backend/data/
 backend/static/
 
