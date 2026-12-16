@@ -246,4 +246,6 @@ async def _retrieve(payload: AskIn, pool: PoolDep, gemini: GeminiDep, settings: 
         game_id,
         settings.retrieval_top_k,
         settings.retrieval_candidates,
+        w_semantic=settings.retrieval_weight_semantic,
+        w_lexical=settings.retrieval_weight_lexical,
     )

@@ -31,6 +31,19 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 8
     retrieval_candidates: int = 40
 
+    # Peso de cada brazo en la fusión RRF. El léxico pesa el doble porque así lo
+    # midió `python -m evaluation` sobre el corpus de ejemplo: a 2:1 el híbrido
+    # supera a los dos recuperadores por separado en todas las métricas salvo
+    # Recall@5, y sobre todo en las preguntas que se responden distinto en cada
+    # juego (MRR 0.833 frente a 0.663 del léxico solo y 0.628 del vectorial).
+    #
+    # Es un valor medido, no un valor validado: el conjunto de evaluación son 35
+    # preguntas escritas por la misma persona que escribió el corpus. La
+    # proporción se expone aquí, y no clavada en el SQL, precisamente para poder
+    # revisarla contra un corpus real sin tocar la función de búsqueda.
+    retrieval_weight_semantic: float = 1.0
+    retrieval_weight_lexical: float = 2.0
+
     # --- API ---------------------------------------------------------------
     cors_origins: str = "http://localhost:5173"
 

@@ -116,6 +116,9 @@ async def search_chunks(
     game_id: UUID | None,
     top_k: int,
     candidates: int,
+    rrf_k: int = 60,
+    w_semantic: float = 1.0,
+    w_lexical: float = 1.0,
 ) -> list[dict[str, Any]]:
     """Búsqueda híbrida (vectorial + léxica) fusionada con RRF en Postgres.
 
@@ -123,11 +126,26 @@ async def search_chunks(
     llamar por la firma exacta, y sin las conversiones un entero pequeño llega
     como `smallint` y el vector como `double precision[]`, con lo que no
     encuentra ninguna `match_chunks` que encaje.
+
+    `rrf_k` y los pesos quedan expuestos para que la evaluación de `eval/` pueda
+    apagar un recuperador o barrer la constante sin duplicar este SQL. La API en
+    producción usa siempre los valores por defecto.
     """
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "select * from match_chunks(%s::vector, %s::text, %s::uuid, %s::int, %s::int);",
-            (Vector(query_embedding), query_text, game_id, top_k, candidates),
+            "select * from match_chunks("
+            "%s::vector, %s::text, %s::uuid, %s::int, %s::int, %s::int, "
+            "%s::double precision, %s::double precision);",
+            (
+                Vector(query_embedding),
+                query_text,
+                game_id,
+                top_k,
+                candidates,
+                rrf_k,
+                w_semantic,
+                w_lexical,
+            ),
         )
         return await cur.fetchall()
 
